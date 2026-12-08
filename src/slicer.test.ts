@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FeatureAccumulator } from "./features";
+import { cutBounds, loupeRect, nudgeCut } from "./finetune";
 import { checkSegments, planSlices, validateParams } from "./planner";
 import { computeScores, DEFAULT_SCORE_PARAMS } from "./scoring";
 import type { Segment } from "./types";
@@ -199,5 +200,42 @@ describe("checkSegments", () => {
       "1 枚目が最大高さ (500px) を超えています",
       "2, 4 枚目が最小高さ (100px) 未満です",
     ]);
+  });
+});
+
+describe("cutBounds / nudgeCut", () => {
+  const cuts = [300, 600, 900];
+  it("隣の分割線と画像の端から 1px 離した範囲を返す", () => {
+    expect(cutBounds(cuts, 0, 1000)).toEqual({ lo: 1, hi: 599 });
+    expect(cutBounds(cuts, 1, 1000)).toEqual({ lo: 301, hi: 899 });
+    expect(cutBounds(cuts, 2, 1000)).toEqual({ lo: 601, hi: 999 });
+  });
+  it("1px ずつ動かす", () => {
+    expect(nudgeCut(cuts, 1, -1, 1000)).toBe(599);
+    expect(nudgeCut(cuts, 1, 1, 1000)).toBe(601);
+  });
+  it("隣の分割線や画像の端は越えない", () => {
+    expect(nudgeCut([599, 600], 1, -1, 1000)).toBe(600);
+    expect(nudgeCut([300, 301], 1, -1, 1000)).toBe(301);
+    expect(nudgeCut([300, 301], 0, 1, 1000)).toBe(300);
+    expect(nudgeCut([1], 0, -1, 1000)).toBe(1);
+    expect(nudgeCut([999], 0, 1, 1000)).toBe(999);
+  });
+});
+
+describe("loupeRect", () => {
+  it("分割位置を上下の中央に、横は指定位置を中心に切り出す", () => {
+    expect(loupeRect(500, 400, 800, 1000, 32, 22)).toEqual({ sx: 384, sy: 489, sw: 32, sh: 22, dx: 0, dy: 0 });
+  });
+  it("横は画像からはみ出さないよう寄せる", () => {
+    expect(loupeRect(500, 3, 800, 1000, 32, 22)).toMatchObject({ sx: 0, sw: 32, dx: 0 });
+    expect(loupeRect(500, 799, 800, 1000, 32, 22)).toMatchObject({ sx: 768, sw: 32, dx: 0 });
+  });
+  it("画像が拡大図より狭ければ横の中央に置く", () => {
+    expect(loupeRect(500, 5, 10, 1000, 32, 22)).toMatchObject({ sx: 0, sw: 10, dx: 11 });
+  });
+  it("画像の上端・下端の付近では、分割位置を中央に保ったまま画像の外を描かない", () => {
+    expect(loupeRect(1, 400, 800, 1000, 32, 22)).toMatchObject({ sy: 0, sh: 12, dy: 10 });
+    expect(loupeRect(999, 400, 800, 1000, 32, 22)).toMatchObject({ sy: 988, sh: 12, dy: 0 });
   });
 });
