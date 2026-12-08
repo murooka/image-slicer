@@ -67,8 +67,8 @@ let undoStack: number[][] = [];
 let selectedCut: number | null = null;
 /** 選ばれた分割線を 1px 送りで動かしている最中か（続けての送りを元に戻すの 1 段にまとめる） */
 let nudging = false;
-/** 分割線をドラッグしている最中か */
-let draggingCut = false;
+/** 分割線を押している最中か（押してから離すまで。ドラッグしていなくても立つ） */
+let pressingCut = false;
 /** 拡大図の横の中心（画像の px）。分割線を押した位置に合わせる */
 let loupeX = 0;
 let exported: { name: string; slice: ExportedSlice }[] = [];
@@ -320,13 +320,14 @@ overlay.addEventListener("pointerdown", (e) => {
   const pos = line.querySelector<HTMLElement>(".cut-pos")!;
   const startClientY = e.clientY;
   let dragging = false;
+  let finished = false;
   let y = cuts[i];
   loupeX = toImageX(e.clientX);
+  pressingCut = true;
 
   const onMove = (ev: PointerEvent) => {
     if (!dragging && Math.abs(ev.clientY - startClientY) < 4) return;
     dragging = true;
-    draggingCut = true;
     line.classList.add("dragging", "selected");
     y = Math.min(hi, Math.max(lo, toImageY(ev.clientY)));
     line.style.top = `${(y / H) * 100}%`;
@@ -334,14 +335,20 @@ overlay.addEventListener("pointerdown", (e) => {
     loupeX = toImageX(ev.clientX);
     showLoupe(y, lo, hi);
   };
-  const onUp = (ev: PointerEvent) => {
+  // 離したとき・取り消されたとき・キャプチャを失ったときのどれで終わっても、終了処理は 1 回だけ行う。
+  // 掴んでいた線が DOM から外れると、lostpointercapture は document に届くため document で受ける
+  const onEnd = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId || finished) return;
+    finished = true;
+    pressingCut = false;
     line.removeEventListener("pointermove", onMove);
-    line.removeEventListener("pointerup", onUp);
-    line.removeEventListener("pointercancel", onUp);
-    draggingCut = false;
-    if (ev.type === "pointercancel") {
+    document.removeEventListener("pointerup", onEnd);
+    document.removeEventListener("pointercancel", onEnd);
+    document.removeEventListener("lostpointercapture", onEnd);
+    if (ev.type !== "pointerup" || !line.isConnected) {
+      // 押している間に分割線が描き直された（掴んでいた線がもうない）ときは、古い分割位置で編集しない
       deselectCut();
-      drawOverlay(H);
+      if (line.isConnected) drawOverlay(H);
     } else if (dragging) {
       if (y !== cuts[i]) editCuts(cuts.map((c, j) => (j === i ? y : c)), y);
       else selectCut(y);
@@ -354,8 +361,9 @@ overlay.addEventListener("pointerdown", (e) => {
   };
   line.setPointerCapture(e.pointerId);
   line.addEventListener("pointermove", onMove);
-  line.addEventListener("pointerup", onUp);
-  line.addEventListener("pointercancel", onUp);
+  document.addEventListener("pointerup", onEnd);
+  document.addEventListener("pointercancel", onEnd);
+  document.addEventListener("lostpointercapture", onEnd);
 });
 
 /** 画像上をドラッグして分割禁止範囲を指定する（タッチはスクロールと衝突するため対象外） */
@@ -455,6 +463,8 @@ revertButton.addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   // 説明書を開いている間は背後の編集を操作しない
   if ((document.getElementById("help") as HTMLDialogElement).open) return;
+  // 分割線を押している間は、元に戻す・送り・Esc を受け付けない（掴んでいる線が描き直されるとドラッグが壊れる）
+  if (pressingCut) return;
   const tag = (e.target as HTMLElement).tagName;
   const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "z" && !typing && manualCuts) {
@@ -495,7 +505,7 @@ function deselectCut(): void {
 
 /** 選んだ分割線を delta px 動かす。隣の分割線や画像の端は越えない */
 function nudgeSelected(delta: number): void {
-  if (busy || !features || draggingCut || selectedCut === null) return;
+  if (busy || !features || pressingCut || selectedCut === null) return;
   const cuts = currentCuts();
   const i = cuts.indexOf(selectedCut);
   if (i < 0) return;
@@ -524,8 +534,8 @@ function renderSelection(): void {
 function showLoupe(y: number, lo: number, hi: number): void {
   loupe.hidden = false;
   loupePos.textContent = `${y}px`;
-  nudgeUpButton.disabled = busy || draggingCut || y <= lo;
-  nudgeDownButton.disabled = busy || draggingCut || y >= hi;
+  nudgeUpButton.disabled = busy || pressingCut || y <= lo;
+  nudgeDownButton.disabled = busy || pressingCut || y >= hi;
 
   // 画像全体は描き直さず、写す範囲だけをプレビューの img から補間せずに拡大する
   const s = Math.max(1, Math.round(LOUPE_ZOOM * (window.devicePixelRatio || 1)));
