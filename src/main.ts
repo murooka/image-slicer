@@ -1,6 +1,6 @@
 import "./style.css";
 import { zipSync } from "fflate";
-import { cutBounds, loupeRect, nudgeCut } from "./finetune";
+import { cutBounds, loupeRect, nudgeCut, recordNudge, type NudgeSeries } from "./finetune";
 import { checkSegments, planSlices } from "./planner";
 import { computeScores, DEFAULT_SCORE_PARAMS } from "./scoring";
 import type { Features, ScoreParams, Segment, SliceParams, Zone } from "./types";
@@ -65,8 +65,8 @@ let manualCuts: number[] | null = null;
 let undoStack: number[][] = [];
 /** 選ばれた分割線の位置（画像の px）。null なら選ばれていない */
 let selectedCut: number | null = null;
-/** 選ばれた分割線を 1px 送りで動かしている最中か（続けての送りを元に戻すの 1 段にまとめる） */
-let nudging = false;
+/** 選ばれた分割線への一連の 1px 送り（続けての送りを元に戻すの 1 段にまとめる）。null なら送りの最中ではない */
+let nudgeSeries: NudgeSeries | null = null;
 /** 分割線を押している最中か（押してから離すまで。ドラッグしていなくても立つ） */
 let pressingCut = false;
 /** 拡大図の横の中心（画像の px）。分割線を押した位置に合わせる */
@@ -433,7 +433,7 @@ function editCuts(cuts: number[], select: number | null = null): void {
   undoStack.push(currentCuts());
   manualCuts = [...cuts].sort((a, b) => a - b);
   selectedCut = select;
-  nudging = false;
+  nudgeSeries = null;
   updateControls();
   replan();
 }
@@ -491,14 +491,14 @@ const LOUPE_ROWS = 22;
 /** y の位置の分割線を選び、拡大図を出す */
 function selectCut(y: number): void {
   selectedCut = y;
-  nudging = false;
+  nudgeSeries = null;
   drawOverlay(features!.height);
 }
 
 /** 選択を解除し、拡大図を閉じる */
 function deselectCut(): void {
   selectedCut = null;
-  nudging = false;
+  nudgeSeries = null;
   for (const el of overlay.querySelectorAll(".cut.selected")) el.classList.remove("selected");
   loupe.hidden = true;
 }
@@ -511,11 +511,10 @@ function nudgeSelected(delta: number): void {
   if (i < 0) return;
   const y = nudgeCut(cuts, i, delta, features.height);
   if (y === selectedCut) return;
-  // 同じ線への続けての送りは、元に戻すの 1 段にまとめる
-  if (!nudging || !manualCuts) undoStack.push(cuts);
-  manualCuts = cuts.map((c, j) => (j === i ? y : c));
+  const next = cuts.map((c, j) => (j === i ? y : c));
+  ({ stack: undoStack, series: nudgeSeries } = recordNudge(undoStack, nudgeSeries, cuts, next, manualCuts !== null));
+  manualCuts = next;
   selectedCut = y;
-  nudging = true;
   updateControls();
   replan();
 }

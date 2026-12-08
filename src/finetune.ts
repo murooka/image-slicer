@@ -47,3 +47,34 @@ export function loupeRect(
   if (sw <= 0 || sh <= 0) return null;
   return { sx, sy, sw, sh, dx: sx - left, dy: sy - top };
 }
+
+/** 同じ分割線への一連の 1px 送り */
+export interface NudgeSeries {
+  /** 送り始めに、元に戻すの履歴へ積んだ段（送る前の分割位置） */
+  base: number[];
+  /** 手動編集モードから送り始めたか */
+  fromManual: boolean;
+}
+
+/**
+ * 1px 送りを、元に戻すの履歴に記録する。同じ線への続けての送りは 1 段にまとめる。
+ *
+ * - 送り始め（series が null）は、送る前の分割位置 before を 1 段積む
+ * - 手動編集モードから送り始めて送り始めの位置に戻ったら、積んだ段を取り除いて一連の送りを終える
+ *   （変化のない段が残ると、元に戻すが 1 回空振りする）。
+ *   自動モードから送り始めたときは、取り除くと手動編集モードのまま履歴が空になるため残す
+ */
+export function recordNudge(
+  stack: number[][],
+  series: NudgeSeries | null,
+  before: number[],
+  after: number[],
+  manual: boolean,
+): { stack: number[][]; series: NudgeSeries | null } {
+  if (!series) return { stack: [...stack, before], series: { base: before, fromManual: manual } };
+  const returned = series.base.length === after.length && series.base.every((c, i) => c === after[i]);
+  if (series.fromManual && returned && stack[stack.length - 1] === series.base) {
+    return { stack: stack.slice(0, -1), series: null };
+  }
+  return { stack, series };
+}

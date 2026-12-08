@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FeatureAccumulator } from "./features";
-import { cutBounds, loupeRect, nudgeCut } from "./finetune";
+import { cutBounds, loupeRect, nudgeCut, recordNudge } from "./finetune";
 import { checkSegments, planSlices, validateParams } from "./planner";
 import { computeScores, DEFAULT_SCORE_PARAMS } from "./scoring";
 import type { Segment } from "./types";
@@ -237,5 +237,38 @@ describe("loupeRect", () => {
   it("画像の上端・下端の付近では、分割位置を中央に保ったまま画像の外を描かない", () => {
     expect(loupeRect(1, 400, 800, 1000, 32, 22)).toMatchObject({ sy: 0, sh: 12, dy: 10 });
     expect(loupeRect(999, 400, 800, 1000, 32, 22)).toMatchObject({ sy: 988, sh: 12, dy: 0 });
+  });
+});
+
+describe("recordNudge", () => {
+  const prev = [100, 500];
+  const a = [300, 600];
+  it("送り始めは送る前の分割位置を 1 段積み、続けての送りでは積まない", () => {
+    const r1 = recordNudge([prev], null, a, [300, 601], true);
+    expect(r1.stack).toEqual([prev, a]);
+    const r2 = recordNudge(r1.stack, r1.series, [300, 601], [300, 602], true);
+    expect(r2.stack).toBe(r1.stack);
+    expect(r2.series).toBe(r1.series);
+  });
+  it("手動編集モードから送り始めて元の位置に戻ったら、積んだ段を取り除く", () => {
+    const r1 = recordNudge([prev], null, a, [300, 599], true);
+    const r2 = recordNudge(r1.stack, r1.series, [300, 599], [300, 600], true);
+    expect(r2.stack).toEqual([prev]);
+    expect(r2.series).toBeNull();
+    // 取り除いたあとの送りは、新しい一連の送りとして積む
+    const r3 = recordNudge(r2.stack, r2.series, a, [300, 601], true);
+    expect(r3.stack).toEqual([prev, a]);
+  });
+  it("自動モードから送り始めたときは、元の位置に戻っても取り除かない", () => {
+    const r1 = recordNudge([], null, a, [300, 599], false);
+    const r2 = recordNudge(r1.stack, r1.series, [300, 599], [300, 600], true);
+    expect(r2.stack).toEqual([a]);
+    expect(r2.series).toBe(r1.series);
+  });
+  it("この一連の送りで積んだ段でなければ取り除かない", () => {
+    const r1 = recordNudge([prev], null, a, [300, 599], true);
+    const other = [...a];
+    const r2 = recordNudge([prev, other], r1.series, [300, 599], [300, 600], true);
+    expect(r2.stack).toEqual([prev, other]);
   });
 });
