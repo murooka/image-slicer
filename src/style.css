@@ -71,9 +71,7 @@ body {
 .layout {
   display: grid;
   grid-template-columns: 300px 1fr;
-  grid-template-areas:
-    "panel preview"
-    "panel results";
+  grid-template-areas: "panel preview";
   gap: 16px;
   padding: 16px 24px 24px;
   align-items: start;
@@ -100,18 +98,13 @@ body {
   min-width: 0;
 }
 
-.results {
-  grid-area: results;
-  min-width: 0;
-}
-
 @media (max-width: 760px) {
   .app-header {
     padding: 16px 16px 0;
   }
   .layout {
     grid-template-columns: 1fr;
-    grid-template-areas: "panel" "preview" "results";
+    grid-template-areas: "panel" "preview";
     padding: 16px;
   }
   .panel {
@@ -272,10 +265,6 @@ button:disabled {
   to {
     margin-left: 70%;
   }
-}
-
-#summary {
-  margin-bottom: 8px;
 }
 
 .preview {
@@ -504,18 +493,62 @@ button:disabled {
   background: var(--warn);
 }
 
-.manual-bar {
+/* 長い画像をスクロールしても状態と操作が見えるよう、プレビューの上部に固定する。
+   下の画像が透けないよう背景を塗り、分割線・× ボタン・ラベルより手前に出す */
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 12px;
   max-width: 750px;
   margin-bottom: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--warn);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 13px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.toolbar.manual {
+  border-color: var(--warn);
+}
+
+.toolbar-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mode-badge {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mode-badge.manual {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--surface);
+}
+
+.manual-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manual-note {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .manual-actions {
@@ -558,20 +591,8 @@ button:disabled {
   transform: translateY(4px);
 }
 
-.results-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.results-head h2 {
-  font-size: 16px;
-  margin: 0;
-}
-
 .slice-list {
+  margin: 12px 0;
   padding-left: 24px;
 }
 
@@ -606,9 +627,9 @@ button:disabled {
   flex: 1 1 200px;
 }
 
-/* ---- 説明書 ---- */
+/* ---- ダイアログ（説明書・書き出し結果） ---- */
 
-.help {
+.dialog {
   width: min(720px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
   padding: 0;
@@ -619,16 +640,16 @@ button:disabled {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
 }
 
-.help[open] {
+.dialog[open] {
   display: flex;
   flex-direction: column;
 }
 
-.help::backdrop {
+.dialog::backdrop {
   background: rgba(0, 0, 0, 0.5);
 }
 
-.help-head {
+.dialog-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -637,15 +658,24 @@ button:disabled {
   border-bottom: 1px solid var(--border);
 }
 
-.help-head h2 {
+.dialog-head h2 {
   margin: 0;
   font-size: 17px;
 }
 
-.help-body {
+.dialog-body {
   overflow-y: auto;
-  padding: 4px 20px 20px;
+  padding: 16px 20px 20px;
   overscroll-behavior: contain;
+}
+
+/* 説明書は各節の上に余白があるため、上の余白を詰める */
+.help-body {
+  padding-top: 4px;
+}
+
+.results-body .message {
+  margin-top: 12px;
 }
 
 .help-body section {
@@ -718,14 +748,17 @@ button:disabled {
 }
 
 @media (max-width: 760px) {
-  .help {
+  .dialog {
     max-height: calc(100vh - 32px);
   }
-  .help-head {
+  .dialog-head {
     padding: 12px 16px;
   }
+  .dialog-body {
+    padding: 12px 16px 16px;
+  }
   .help-body {
-    padding: 4px 16px 16px;
+    padding-top: 4px;
   }
 }
 

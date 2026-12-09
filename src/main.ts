@@ -23,12 +23,16 @@ const summary = $("summary");
 const preview = $("preview");
 const previewImg = $<HTMLImageElement>("preview-img");
 const overlay = $("overlay");
-const results = $("results");
+const results = $<HTMLDialogElement>("results");
+const resultsOpenButton = $<HTMLButtonElement>("results-open");
+const resultsMessage = $("results-message");
 const sliceList = $("slice-list");
 const zipButton = $<HTMLButtonElement>("zip");
 const htmlOutput = $<HTMLTextAreaElement>("html");
 const zoneCount = $("zone-count");
 const clearZonesButton = $<HTMLButtonElement>("clear-zones");
+const toolbar = $("toolbar");
+const modeBadge = $("mode-badge");
 const manualBar = $("manual-bar");
 const undoButton = $<HTMLButtonElement>("undo");
 const revertButton = $<HTMLButtonElement>("revert");
@@ -229,7 +233,7 @@ function renderManual(): void {
   setMessage(problems.length ? `分割条件を満たしていません（このまま書き出せます）\n${problems.join("\n")}` : "", "warn");
   exportButton.disabled = busy;
   drawOverlay(H);
-  summary.textContent = `${segments.length} 枚に分割（手動編集・${heightRange()}）`;
+  summary.textContent = `${segments.length} 枚に分割（${heightRange()}）`;
 }
 
 function heightRange(): string {
@@ -461,8 +465,8 @@ revertButton.addEventListener("click", () => {
 });
 
 document.addEventListener("keydown", (e) => {
-  // 説明書を開いている間は背後の編集を操作しない
-  if ((document.getElementById("help") as HTMLDialogElement).open) return;
+  // 説明書や書き出し結果を開いている間は背後の編集を操作しない
+  if (help.open || results.open) return;
   // 分割線を押している間は、元に戻す・送り・Esc を受け付けない（掴んでいる線が描き直されるとドラッグが壊れる）
   if (pressingCut) return;
   const tag = (e.target as HTMLElement).tagName;
@@ -586,18 +590,40 @@ function onZonesChanged(): void {
   replan();
 }
 
-// ---- 説明書 ----
+// ---- ダイアログ（説明書・書き出し結果） ----
+
+/** 閉じるボタンと、枠の外（背景）のクリックで閉じるようにする */
+function setupDialog(dialog: HTMLDialogElement, closeButton: HTMLElement): void {
+  closeButton.addEventListener("click", () => dialog.close());
+  // click は押した要素と離した要素の共通祖先に発火するため、枠の中から外へのドラッグ
+  // （テキストの選択やテキストエリアのリサイズ）でも target が dialog になる。
+  // 押したときと離したときの両方が背景の上だったときだけ閉じる
+  let downOnBackdrop = false;
+  let upOnBackdrop = false;
+  dialog.addEventListener("pointerdown", (e) => {
+    downOnBackdrop = e.target === dialog;
+  });
+  dialog.addEventListener("pointerup", (e) => {
+    upOnBackdrop = e.target === dialog;
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog && downOnBackdrop && upOnBackdrop) dialog.close();
+    downOnBackdrop = upOnBackdrop = false;
+  });
+}
+
+/** 先頭までスクロールした状態で開く */
+function openDialog(dialog: HTMLDialogElement): void {
+  dialog.showModal();
+  dialog.querySelector(".dialog-body")!.scrollTop = 0;
+}
 
 const help = $<HTMLDialogElement>("help");
-$("help-open").addEventListener("click", () => {
-  help.showModal();
-  help.querySelector(".help-body")!.scrollTop = 0;
-});
-$("help-close").addEventListener("click", () => help.close());
-// 枠の外（背景）をクリックしたら閉じる
-help.addEventListener("click", (e) => {
-  if (e.target === help) help.close();
-});
+setupDialog(help, $("help-close"));
+$("help-open").addEventListener("click", () => openDialog(help));
+
+setupDialog(results, $("results-close"));
+resultsOpenButton.addEventListener("click", () => openDialog(results));
 
 // ---- リセット ----
 
@@ -690,10 +716,16 @@ function showResults(slices: ExportedSlice[]): void {
 
   const base = str("baseUrl");
   htmlOutput.value = exported.map(({ name }) => `<img src="${base}${name}" width="100%" alt="">`).join("\n");
-  results.hidden = false;
 
+  // モーダルの裏のパネルは見えないため、警告はダイアログの中にも出す
   const over = slices.filter((s) => s.oversize).length;
-  if (over > 0) setMessage(`${over} 枚が容量の上限を超えています。最大高さを下げるか、上限を見直してください。`, "warn");
+  const warning = over > 0 ? `${over} 枚が容量の上限を超えています。最大高さを下げるか、上限を見直してください。` : "";
+  if (warning) setMessage(warning, "warn");
+  resultsMessage.textContent = warning;
+  resultsMessage.hidden = !warning;
+
+  resultsOpenButton.hidden = false;
+  openDialog(results);
 }
 
 zipButton.addEventListener("click", async () => {
@@ -715,7 +747,10 @@ function clearResults(): void {
   sliceList.replaceChildren();
   exported = [];
   htmlOutput.value = "";
-  results.hidden = true;
+  resultsMessage.textContent = "";
+  resultsMessage.hidden = true;
+  resultsOpenButton.hidden = true;
+  results.close();
 }
 
 // ---- 表示まわり ----
@@ -729,6 +764,11 @@ function updateControls(): void {
   }
   zoneCount.textContent = `切らない範囲: ${zones.length} 件`;
   clearZonesButton.disabled = busy || manualCuts !== null || zones.length === 0;
+  // 自動か手動かはツールバーのバッジで示す（画像の解析が済むまでは出さない）
+  modeBadge.hidden = features === null;
+  modeBadge.textContent = manualCuts ? "手動編集" : "自動分割";
+  modeBadge.classList.toggle("manual", manualCuts !== null);
+  toolbar.classList.toggle("manual", manualCuts !== null);
   manualBar.hidden = manualCuts === null;
   undoButton.disabled = busy;
   revertButton.disabled = busy;
