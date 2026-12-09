@@ -378,8 +378,126 @@ button:disabled {
   border-radius: 3px;
 }
 
-.cut.dragging .cut-pos {
+.cut.dragging .cut-pos,
+.cut.selected .cut-pos {
   display: block;
+}
+
+/* 選んだ線は太くし、どの画像の上でも見えるよう白い縁を付ける */
+.cut.selected::after {
+  top: 5px;
+  border-top-width: 4px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9);
+}
+
+/* ---- 拡大図（選んだ分割線の微調整） ---- */
+
+.loupe {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 9;
+  width: 304px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.loupe-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.loupe-head strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.loupe-head button {
+  padding: 0 8px;
+  line-height: 22px;
+}
+
+.loupe-view {
+  position: relative;
+  align-self: center;
+  /* 分割位置の目印（左右の三角）を置く余白 */
+  padding: 0 10px;
+}
+
+.loupe-view canvas {
+  display: block;
+  /* 枠線を除いた内寸を 32×22px の 8 倍にそろえ、どのピクセルも同じ大きさで描く */
+  box-sizing: content-box;
+  width: 256px;
+  height: 176px;
+  image-rendering: pixelated;
+  border: 1px solid var(--border);
+  /* 画像の外（端の付近）や透明な部分は市松模様で示す */
+  background: repeating-conic-gradient(rgba(128, 128, 128, 0.3) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+
+/* 分割位置（拡大図の上下の中央）。どの色の上でも見えるよう 2 色の破線にする。左右は canvas の枠線の内側に収める */
+.loupe-line {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-1px);
+  background: repeating-linear-gradient(90deg, var(--line) 0 6px, #fff 6px 10px);
+  pointer-events: none;
+}
+
+.loupe-line::before,
+.loupe-line::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  border: 6px solid transparent;
+}
+
+.loupe-line::before {
+  left: -11px;
+  border-left: 8px solid var(--line);
+  border-right-width: 0;
+}
+
+.loupe-line::after {
+  right: -11px;
+  border-right: 8px solid var(--line);
+  border-left-width: 0;
+}
+
+.loupe-nudge {
+  display: flex;
+  gap: 8px;
+}
+
+.loupe-nudge button {
+  flex: 1;
+  padding: 8px 10px;
+  touch-action: manipulation;
+}
+
+@media (max-width: 760px) {
+  .loupe {
+    left: 16px;
+    right: 16px;
+    bottom: 12px;
+    width: auto;
+    max-width: 304px;
+    margin: 0 auto;
+  }
+  .loupe .hint {
+    display: none;
+  }
 }
 
 .seg-label.bad {

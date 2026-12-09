@@ -93,6 +93,21 @@
           <img id="preview-img" alt="プレビュー" draggable="false" />
           <div id="overlay" class="overlay"></div>
         </div>
+        <div id="loupe" class="loupe" role="group" aria-labelledby="loupe-title" hidden>
+          <div class="loupe-head">
+            <span id="loupe-title">分割位置 <strong id="loupe-pos"></strong></span>
+            <button id="loupe-close" class="secondary" type="button" aria-label="閉じる" title="閉じる（Esc）">×</button>
+          </div>
+          <div class="loupe-view">
+            <canvas id="loupe-canvas" role="img" aria-label="分割位置の付近の拡大図"></canvas>
+            <div class="loupe-line"></div>
+          </div>
+          <div class="loupe-nudge">
+            <button id="nudge-up" class="secondary" type="button" title="1px 上へ（↑キー）">▲ 1px 上へ</button>
+            <button id="nudge-down" class="secondary" type="button" title="1px 下へ（↓キー）">▼ 1px 下へ</button>
+          </div>
+          <p class="hint">↑↓キーでも動かせます。Esc か外側をクリックで閉じます。</p>
+        </div>
       </section>
 
       <section id="results" class="results" hidden>
@@ -169,13 +184,14 @@
           <h4>方法B：分割線を直接編集する（条件より自分の指定を優先）</h4>
           <ul>
             <li><strong>分割線をドラッグ</strong>すると移動します。</li>
+            <li><strong>1px 単位で合わせる</strong>：ドラッグを終えた分割線（手動編集中はクリックした分割線）は選ばれた状態になり、画面の右下に境目付近の拡大図が表示されます。<kbd>↑</kbd>・<kbd>↓</kbd> キーか、拡大図の下の「▲ 1px 上へ」「▼ 1px 下へ」で 1px ずつ動かせます。隣の分割線や画像の端は越えません。<kbd>Esc</kbd> を押すか、拡大図と分割線の外をクリックすると閉じます。</li>
             <li><strong>分割線にカーソルを乗せて表示される × を押す</strong>と削除します。</li>
             <li><strong>画像をダブルクリック</strong>すると、その位置に分割線を追加します。</li>
           </ul>
           <p>これらの操作を行うと「手動編集中」になります。手動編集中は、分割条件や切らない範囲は反映されません。</p>
           <ul>
             <li>条件を満たさない画像はラベルがオレンジ色になり、警告が表示されます。そのままでも書き出せます。</li>
-            <li>「元に戻す」（<kbd>Ctrl</kbd>+<kbd>Z</kbd>／Mac は <kbd>⌘</kbd>+<kbd>Z</kbd>）で、1操作ずつ取り消せます。</li>
+            <li>「元に戻す」（<kbd>Ctrl</kbd>+<kbd>Z</kbd>／Mac は <kbd>⌘</kbd>+<kbd>Z</kbd>）で、1操作ずつ取り消せます。同じ分割線を続けて 1px ずつ動かした分は、まとめて1回で取り消せます。</li>
             <li>「自動分割に戻す」を押すと、手動の編集を破棄して自動の分割に戻ります。</li>
           </ul>
         </section>

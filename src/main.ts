@@ -1,5 +1,6 @@
 import "./style.css";
 import { zipSync } from "fflate";
+import { cutBounds, loupeRect, nudgeCut, recordNudge, type NudgeSeries } from "./finetune";
 import { checkSegments, planSlices } from "./planner";
 import { computeScores, DEFAULT_SCORE_PARAMS } from "./scoring";
 import type { Features, ScoreParams, Segment, SliceParams, Zone } from "./types";
@@ -32,6 +33,11 @@ const manualBar = $("manual-bar");
 const undoButton = $<HTMLButtonElement>("undo");
 const revertButton = $<HTMLButtonElement>("revert");
 const previewHint = $("preview-hint");
+const loupe = $("loupe");
+const loupePos = $("loupe-pos");
+const loupeCanvas = $<HTMLCanvasElement>("loupe-canvas");
+const nudgeUpButton = $<HTMLButtonElement>("nudge-up");
+const nudgeDownButton = $<HTMLButtonElement>("nudge-down");
 
 const num = (id: string) => Number($<HTMLInputElement>(id).value);
 const str = (id: string) => $<HTMLInputElement>(id).value;
@@ -57,6 +63,14 @@ let zones: Zone[] = [];
 let manualCuts: number[] | null = null;
 /** 手動編集の履歴（編集前の分割位置） */
 let undoStack: number[][] = [];
+/** 選ばれた分割線の位置（画像の px）。null なら選ばれていない */
+let selectedCut: number | null = null;
+/** 選ばれた分割線への一連の 1px 送り（続けての送りを元に戻すの 1 段にまとめる）。null なら送りの最中ではない */
+let nudgeSeries: NudgeSeries | null = null;
+/** 分割線を押している最中か（押してから離すまで。ドラッグしていなくても立つ） */
+let pressingCut = false;
+/** 拡大図の横の中心（画像の px）。分割線を押した位置に合わせる */
+let loupeX = 0;
 let exported: { name: string; slice: ExportedSlice }[] = [];
 let previewUrl: string | null = null;
 let busy = false;
@@ -134,6 +148,7 @@ function loadFile(file: File): void {
   zones = [];
   manualCuts = null;
   undoStack = [];
+  deselectCut();
   updateControls();
   clearResults();
   overlay.replaceChildren();
@@ -156,6 +171,7 @@ function loadFile(file: File): void {
 let replanTimer = 0;
 for (const id of ["minHeight", "maxHeight", "maxCount", "bandSize", "wBand", "wEdge", "wFlat"]) {
   $(id).addEventListener("input", () => {
+    deselectCut();
     clearTimeout(replanTimer);
     replanTimer = window.setTimeout(replan, 150);
   });
@@ -184,6 +200,7 @@ function replan(): void {
   if (!result.ok) {
     segments = [];
     forced = [];
+    deselectCut();
     overlay.replaceChildren();
     summary.textContent = "分割できません";
     setMessage(result.message, "error");
@@ -223,6 +240,8 @@ function heightRange(): string {
 function drawOverlay(height: number): void {
   const pct = (y: number) => `${(y / height) * 100}%`;
   const { minHeight, maxHeight } = sliceParams();
+  // 分割線が変わって、選ばれていた線がなくなったら選択を解除する
+  if (selectedCut !== null && !currentCuts().includes(selectedCut)) deselectCut();
   const nodes: HTMLElement[] = manualCuts
     ? []
     : zones.map((z, i) => {
@@ -238,10 +257,11 @@ function drawOverlay(height: number): void {
     if (i > 0) {
       const line = document.createElement("div");
       line.className = forced.includes(s.top) ? "cut forced" : "cut";
+      if (s.top === selectedCut) line.classList.add("selected");
       line.style.top = pct(s.top);
       line.dataset.index = String(i - 1);
       line.title = manualCuts
-        ? `${s.top}px（ドラッグで移動）`
+        ? `${s.top}px（クリック: 選んで 1px ずつ調整 / ドラッグ: 移動）`
         : `${s.top}px（クリック: この付近では切らない / ドラッグ: 移動）`;
       const del = document.createElement("button");
       del.type = "button";
@@ -250,6 +270,7 @@ function drawOverlay(height: number): void {
       del.title = "この分割線を削除";
       const pos = document.createElement("span");
       pos.className = "cut-pos";
+      pos.textContent = `${s.top}px`;
       line.append(del, pos);
       nodes.push(line);
     }
@@ -261,6 +282,7 @@ function drawOverlay(height: number): void {
     nodes.push(label);
   });
   overlay.replaceChildren(...nodes);
+  renderSelection();
 }
 
 // ---- プレビュー上の操作 ----
@@ -279,49 +301,69 @@ overlay.addEventListener("click", (e) => {
   }
 });
 
-/** 分割線のドラッグで移動、クリックで付近を分割禁止にする（自動モードのみ） */
+/**
+ * 分割線のドラッグで移動し、離したあとはその線を選んだままにする。
+ * クリックは、自動モードでは付近を分割禁止にし、手動編集モードではその線を選ぶ
+ */
 overlay.addEventListener("pointerdown", (e) => {
   const target = e.target as HTMLElement;
   const line = target.closest<HTMLElement>(".cut");
   if (busy || !features || e.button !== 0 || !line || target.classList.contains("cut-delete")) return;
   e.preventDefault();
+  // preventDefault でフォーカスが移らないため、入力欄に残ったフォーカスを外して ↑↓ を線の移動に使えるようにする
+  (document.activeElement as HTMLElement | null)?.blur();
 
   const H = features.height;
   const cuts = currentCuts();
   const i = Number(line.dataset.index);
-  const lo = (cuts[i - 1] ?? 0) + 1;
-  const hi = (cuts[i + 1] ?? H) - 1;
+  const { lo, hi } = cutBounds(cuts, i, H);
   const pos = line.querySelector<HTMLElement>(".cut-pos")!;
   const startClientY = e.clientY;
   let dragging = false;
+  let finished = false;
   let y = cuts[i];
+  loupeX = toImageX(e.clientX);
+  pressingCut = true;
 
   const onMove = (ev: PointerEvent) => {
     if (!dragging && Math.abs(ev.clientY - startClientY) < 4) return;
     dragging = true;
-    line.classList.add("dragging");
+    line.classList.add("dragging", "selected");
     y = Math.min(hi, Math.max(lo, toImageY(ev.clientY)));
     line.style.top = `${(y / H) * 100}%`;
     pos.textContent = `${y}px`;
+    loupeX = toImageX(ev.clientX);
+    showLoupe(y, lo, hi);
   };
-  const onUp = (ev: PointerEvent) => {
+  // 離したとき・取り消されたとき・キャプチャを失ったときのどれで終わっても、終了処理は 1 回だけ行う。
+  // 掴んでいた線が DOM から外れると、lostpointercapture は document に届くため document で受ける
+  const onEnd = (ev: PointerEvent) => {
+    if (ev.pointerId !== e.pointerId || finished) return;
+    finished = true;
+    pressingCut = false;
     line.removeEventListener("pointermove", onMove);
-    line.removeEventListener("pointerup", onUp);
-    line.removeEventListener("pointercancel", onUp);
-    if (ev.type === "pointercancel") {
-      drawOverlay(H);
+    document.removeEventListener("pointerup", onEnd);
+    document.removeEventListener("pointercancel", onEnd);
+    document.removeEventListener("lostpointercapture", onEnd);
+    if (ev.type !== "pointerup" || !line.isConnected) {
+      // 押している間に分割線が描き直された（掴んでいた線がもうない）ときは、古い分割位置で編集しない
+      deselectCut();
+      if (line.isConnected) drawOverlay(H);
     } else if (dragging) {
-      if (y !== cuts[i]) editCuts(cuts.map((c, j) => (j === i ? y : c)));
-      else drawOverlay(H);
-    } else if (!manualCuts) {
+      if (y !== cuts[i]) editCuts(cuts.map((c, j) => (j === i ? y : c)), y);
+      else selectCut(y);
+    } else if (manualCuts) {
+      selectCut(y);
+    } else {
       const r = Math.max(1, num("zoneRadius"));
       addZone(cuts[i] - r, cuts[i] + r);
     }
   };
   line.setPointerCapture(e.pointerId);
   line.addEventListener("pointermove", onMove);
-  line.addEventListener("pointerup", onUp);
-  line.addEventListener("pointercancel", onUp);
+  document.addEventListener("pointerup", onEnd);
+  document.addEventListener("pointercancel", onEnd);
+  document.addEventListener("lostpointercapture", onEnd);
 });
 
 /** 画像上をドラッグして分割禁止範囲を指定する（タッチはスクロールと衝突するため対象外） */
@@ -376,18 +418,29 @@ function toImageY(clientY: number): number {
   return Math.round(Math.min(H, Math.max(0, ((clientY - rect.top) / rect.height) * H)));
 }
 
+function toImageX(clientX: number): number {
+  const rect = previewImg.getBoundingClientRect();
+  return ((clientX - rect.left) / rect.width) * features!.width;
+}
+
 // ---- 手動編集 ----
 
-/** 分割線を直接編集する。自動モードからは手動編集モードに切り替わる */
-function editCuts(cuts: number[]): void {
+/**
+ * 分割線を直接編集する。自動モードからは手動編集モードに切り替わる。
+ * select を指定すると、編集後にその位置の分割線を選ぶ
+ */
+function editCuts(cuts: number[], select: number | null = null): void {
   undoStack.push(currentCuts());
   manualCuts = [...cuts].sort((a, b) => a - b);
+  selectedCut = select;
+  nudgeSeries = null;
   updateControls();
   replan();
 }
 
 function undo(): void {
   if (busy || !manualCuts) return;
+  deselectCut();
   const prev = undoStack.pop();
   // 最初の編集まで戻したら自動モードに戻る（分割条件は編集中変えられないので同じ結果になる）
   manualCuts = undoStack.length > 0 && prev ? prev : null;
@@ -400,6 +453,7 @@ undoButton.addEventListener("click", undo);
 
 revertButton.addEventListener("click", () => {
   if (!confirm("手動で編集した分割線を破棄して、自動分割に戻しますか？")) return;
+  deselectCut();
   manualCuts = null;
   undoStack = [];
   updateControls();
@@ -409,11 +463,101 @@ revertButton.addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   // 説明書を開いている間は背後の編集を操作しない
   if ((document.getElementById("help") as HTMLDialogElement).open) return;
+  // 分割線を押している間は、元に戻す・送り・Esc を受け付けない（掴んでいる線が描き直されるとドラッグが壊れる）
+  if (pressingCut) return;
   const tag = (e.target as HTMLElement).tagName;
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "z" && tag !== "INPUT" && tag !== "TEXTAREA" && manualCuts) {
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "z" && !typing && manualCuts) {
     e.preventDefault();
     undo();
+    return;
   }
+  if (selectedCut === null || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "Escape") {
+    deselectCut();
+  } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !typing) {
+    e.preventDefault();
+    nudgeSelected(e.key === "ArrowUp" ? -1 : 1);
+  }
+});
+
+// ---- 選んだ分割線の微調整 ----
+
+/** 拡大図の倍率と、写す範囲（元画像の px） */
+const LOUPE_ZOOM = 8;
+const LOUPE_COLS = 32;
+const LOUPE_ROWS = 22;
+
+/** y の位置の分割線を選び、拡大図を出す */
+function selectCut(y: number): void {
+  selectedCut = y;
+  nudgeSeries = null;
+  drawOverlay(features!.height);
+}
+
+/** 選択を解除し、拡大図を閉じる */
+function deselectCut(): void {
+  selectedCut = null;
+  nudgeSeries = null;
+  for (const el of overlay.querySelectorAll(".cut.selected")) el.classList.remove("selected");
+  loupe.hidden = true;
+}
+
+/** 選んだ分割線を delta px 動かす。隣の分割線や画像の端は越えない */
+function nudgeSelected(delta: number): void {
+  if (busy || !features || pressingCut || selectedCut === null) return;
+  const cuts = currentCuts();
+  const i = cuts.indexOf(selectedCut);
+  if (i < 0) return;
+  const y = nudgeCut(cuts, i, delta, features.height);
+  if (y === selectedCut) return;
+  const next = cuts.map((c, j) => (j === i ? y : c));
+  ({ stack: undoStack, series: nudgeSeries } = recordNudge(undoStack, nudgeSeries, cuts, next, manualCuts !== null));
+  manualCuts = next;
+  selectedCut = y;
+  updateControls();
+  replan();
+}
+
+/** 選ばれている分割線に合わせて拡大図を更新する */
+function renderSelection(): void {
+  if (selectedCut === null || !features) {
+    loupe.hidden = true;
+    return;
+  }
+  const cuts = currentCuts();
+  const { lo, hi } = cutBounds(cuts, cuts.indexOf(selectedCut), features.height);
+  showLoupe(selectedCut, lo, hi);
+}
+
+function showLoupe(y: number, lo: number, hi: number): void {
+  loupe.hidden = false;
+  loupePos.textContent = `${y}px`;
+  nudgeUpButton.disabled = busy || pressingCut || y <= lo;
+  nudgeDownButton.disabled = busy || pressingCut || y >= hi;
+
+  // 画像全体は描き直さず、写す範囲だけをプレビューの img から補間せずに拡大する
+  const s = Math.max(1, Math.round(LOUPE_ZOOM * (window.devicePixelRatio || 1)));
+  if (loupeCanvas.width !== LOUPE_COLS * s) loupeCanvas.width = LOUPE_COLS * s;
+  if (loupeCanvas.height !== LOUPE_ROWS * s) loupeCanvas.height = LOUPE_ROWS * s;
+  const ctx = loupeCanvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, loupeCanvas.width, loupeCanvas.height);
+  const { width, height } = features!;
+  const r = loupeRect(y, loupeX, width, height, LOUPE_COLS, LOUPE_ROWS);
+  if (r) ctx.drawImage(previewImg, r.sx, r.sy, r.sw, r.sh, r.dx * s, r.dy * s, r.sw * s, r.sh * s);
+}
+
+nudgeUpButton.addEventListener("click", () => nudgeSelected(-1));
+nudgeDownButton.addEventListener("click", () => nudgeSelected(1));
+$("loupe-close").addEventListener("click", deselectCut);
+
+// 拡大図と選んだ分割線の外を押したら選択を解除する
+document.addEventListener("pointerdown", (e) => {
+  if (loupe.hidden && selectedCut === null) return;
+  const target = e.target as Element;
+  if (loupe.contains(target) || target.closest(".cut.selected")) return;
+  deselectCut();
 });
 
 // ---- 分割禁止範囲 ----
@@ -437,6 +581,7 @@ function addZone(top: number, bottom: number): void {
 }
 
 function onZonesChanged(): void {
+  deselectCut();
   updateControls();
   replan();
 }
@@ -477,6 +622,7 @@ function resetAll(): void {
   zones = [];
   manualCuts = null;
   undoStack = [];
+  deselectCut();
 
   clearResults();
   overlay.replaceChildren();
@@ -505,6 +651,7 @@ function resetAll(): void {
 
 exportButton.addEventListener("click", () => {
   if (!segments.length || busy) return;
+  deselectCut();
   clearResults();
   setMessage("");
   setBusy(true);
@@ -586,8 +733,8 @@ function updateControls(): void {
   undoButton.disabled = busy;
   revertButton.disabled = busy;
   previewHint.textContent = manualCuts
-    ? "分割線: ドラッグで移動 / × で削除　画像: ダブルクリックで分割線を追加"
-    : "分割線: クリックでその付近を切らない / ドラッグで移動 / × で削除　画像: ドラッグで切らない範囲を指定 / ダブルクリックで分割線を追加";
+    ? "分割線: クリックで選ぶ / ドラッグで移動 / × で削除　選んだ線: ↑↓ か ▲▼ で 1px ずつ移動 / Esc で解除　画像: ダブルクリックで分割線を追加"
+    : "分割線: クリックでその付近を切らない / ドラッグで移動 / × で削除　ドラッグした線: ↑↓ か ▲▼ で 1px ずつ移動 / Esc で解除　画像: ドラッグで切らない範囲を指定 / ダブルクリックで分割線を追加";
 }
 
 function setBusy(value: boolean): void {
