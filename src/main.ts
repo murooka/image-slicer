@@ -450,8 +450,20 @@ function onZonesChanged(): void {
 /** 閉じるボタンと、枠の外（背景）のクリックで閉じるようにする */
 function setupDialog(dialog: HTMLDialogElement, closeButton: HTMLElement): void {
   closeButton.addEventListener("click", () => dialog.close());
+  // click は押した要素と離した要素の共通祖先に発火するため、枠の中から外へのドラッグ
+  // （テキストの選択やテキストエリアのリサイズ）でも target が dialog になる。
+  // 押したときと離したときの両方が背景の上だったときだけ閉じる
+  let downOnBackdrop = false;
+  let upOnBackdrop = false;
+  dialog.addEventListener("pointerdown", (e) => {
+    downOnBackdrop = e.target === dialog;
+  });
+  dialog.addEventListener("pointerup", (e) => {
+    upOnBackdrop = e.target === dialog;
+  });
   dialog.addEventListener("click", (e) => {
-    if (e.target === dialog) dialog.close();
+    if (e.target === dialog && downOnBackdrop && upOnBackdrop) dialog.close();
+    downOnBackdrop = upOnBackdrop = false;
   });
 }
 
