@@ -71,6 +71,7 @@
         </fieldset>
 
         <button id="export" type="button" disabled>スライスを書き出す</button>
+        <button id="results-open" class="secondary" type="button" hidden>書き出し結果を表示</button>
 
         <div id="progress" class="progress" hidden>
           <div class="progress-label"><span id="progress-phase"></span><span id="progress-pct"></span></div>
@@ -100,23 +101,27 @@
           <div id="overlay" class="overlay"></div>
         </div>
       </section>
-
-      <section id="results" class="results" hidden>
-        <div class="results-head">
-          <h2>書き出し結果</h2>
-          <button id="zip" type="button">ZIP でダウンロード</button>
-        </div>
-        <ol id="slice-list" class="slice-list"></ol>
-        <label class="html-label">HTML（img タグ）<textarea id="html" rows="6" readonly></textarea></label>
-      </section>
     </main>
 
-    <dialog id="help" class="help" aria-labelledby="help-title">
-      <div class="help-head">
+    <dialog id="results" class="dialog" aria-labelledby="results-title">
+      <div class="dialog-head">
+        <h2 id="results-title">書き出し結果</h2>
+        <button id="results-close" class="secondary" type="button" aria-label="閉じる">閉じる</button>
+      </div>
+      <div class="dialog-body results-body">
+        <button id="zip" type="button">ZIP でダウンロード</button>
+        <p id="results-message" class="message warn" hidden></p>
+        <ol id="slice-list" class="slice-list"></ol>
+        <label class="html-label">HTML（img タグ）<textarea id="html" rows="6" readonly></textarea></label>
+      </div>
+    </dialog>
+
+    <dialog id="help" class="dialog" aria-labelledby="help-title">
+      <div class="dialog-head">
         <h2 id="help-title">Image Slicer の使い方</h2>
         <button id="help-close" class="secondary" type="button" aria-label="閉じる">閉じる</button>
       </div>
-      <div class="help-body">
+      <div class="dialog-body help-body">
         <section>
           <h3>このツールでできること</h3>
           <p>縦に長い画像を、<strong>色が切り替わる位置で自動的に分割</strong>します。分割の位置は画面上で確認・調整してから書き出せます。</p>

@@ -22,7 +22,9 @@ const summary = $("summary");
 const preview = $("preview");
 const previewImg = $<HTMLImageElement>("preview-img");
 const overlay = $("overlay");
-const results = $("results");
+const results = $<HTMLDialogElement>("results");
+const resultsOpenButton = $<HTMLButtonElement>("results-open");
+const resultsMessage = $("results-message");
 const sliceList = $("slice-list");
 const zipButton = $<HTMLButtonElement>("zip");
 const htmlOutput = $<HTMLTextAreaElement>("html");
@@ -409,8 +411,8 @@ revertButton.addEventListener("click", () => {
 });
 
 document.addEventListener("keydown", (e) => {
-  // 説明書を開いている間は背後の編集を操作しない
-  if ((document.getElementById("help") as HTMLDialogElement).open) return;
+  // 説明書や書き出し結果を開いている間は背後の編集を操作しない
+  if (help.open || results.open) return;
   const tag = (e.target as HTMLElement).tagName;
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === "z" && tag !== "INPUT" && tag !== "TEXTAREA" && manualCuts) {
     e.preventDefault();
@@ -443,18 +445,28 @@ function onZonesChanged(): void {
   replan();
 }
 
-// ---- 説明書 ----
+// ---- ダイアログ（説明書・書き出し結果） ----
+
+/** 閉じるボタンと、枠の外（背景）のクリックで閉じるようにする */
+function setupDialog(dialog: HTMLDialogElement, closeButton: HTMLElement): void {
+  closeButton.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+}
+
+/** 先頭までスクロールした状態で開く */
+function openDialog(dialog: HTMLDialogElement): void {
+  dialog.showModal();
+  dialog.querySelector(".dialog-body")!.scrollTop = 0;
+}
 
 const help = $<HTMLDialogElement>("help");
-$("help-open").addEventListener("click", () => {
-  help.showModal();
-  help.querySelector(".help-body")!.scrollTop = 0;
-});
-$("help-close").addEventListener("click", () => help.close());
-// 枠の外（背景）をクリックしたら閉じる
-help.addEventListener("click", (e) => {
-  if (e.target === help) help.close();
-});
+setupDialog(help, $("help-close"));
+$("help-open").addEventListener("click", () => openDialog(help));
+
+setupDialog(results, $("results-close"));
+resultsOpenButton.addEventListener("click", () => openDialog(results));
 
 // ---- リセット ----
 
@@ -545,10 +557,16 @@ function showResults(slices: ExportedSlice[]): void {
 
   const base = str("baseUrl");
   htmlOutput.value = exported.map(({ name }) => `<img src="${base}${name}" width="100%" alt="">`).join("\n");
-  results.hidden = false;
 
+  // モーダルの裏のパネルは見えないため、警告はダイアログの中にも出す
   const over = slices.filter((s) => s.oversize).length;
-  if (over > 0) setMessage(`${over} 枚が容量の上限を超えています。最大高さを下げるか、上限を見直してください。`, "warn");
+  const warning = over > 0 ? `${over} 枚が容量の上限を超えています。最大高さを下げるか、上限を見直してください。` : "";
+  if (warning) setMessage(warning, "warn");
+  resultsMessage.textContent = warning;
+  resultsMessage.hidden = !warning;
+
+  resultsOpenButton.hidden = false;
+  openDialog(results);
 }
 
 zipButton.addEventListener("click", async () => {
@@ -570,7 +588,10 @@ function clearResults(): void {
   sliceList.replaceChildren();
   exported = [];
   htmlOutput.value = "";
-  results.hidden = true;
+  resultsMessage.textContent = "";
+  resultsMessage.hidden = true;
+  resultsOpenButton.hidden = true;
+  results.close();
 }
 
 // ---- 表示まわり ----
