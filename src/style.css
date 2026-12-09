@@ -274,10 +274,6 @@ button:disabled {
   }
 }
 
-#summary {
-  margin-bottom: 8px;
-}
-
 .preview {
   position: relative;
   max-width: 750px;
@@ -386,18 +382,62 @@ button:disabled {
   background: var(--warn);
 }
 
-.manual-bar {
+/* 長い画像をスクロールしても状態と操作が見えるよう、プレビューの上部に固定する。
+   下の画像が透けないよう背景を塗り、分割線・× ボタン・ラベルより手前に出す */
+.toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 12px;
   max-width: 750px;
   margin-bottom: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--warn);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  font-size: 13px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.toolbar.manual {
+  border-color: var(--warn);
+}
+
+.toolbar-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mode-badge {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mode-badge.manual {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--surface);
+}
+
+.manual-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.manual-note {
+  font-size: 12px;
+  color: var(--muted);
 }
 
 .manual-actions {

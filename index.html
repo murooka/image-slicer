@@ -80,13 +80,19 @@
       </aside>
 
       <section class="preview-area">
-        <div id="summary" class="muted">画像を選択するとプレビューと分割位置が表示されます。</div>
-        <div id="manual-bar" class="manual-bar" hidden>
-          <span>手動で編集中です。分割条件と切らない範囲は反映されません。</span>
-          <span class="manual-actions">
-            <button id="undo" class="secondary" type="button" title="Ctrl/⌘ + Z">元に戻す</button>
-            <button id="revert" class="secondary" type="button">自動分割に戻す</button>
-          </span>
+        <!-- 長い画像をスクロールしても見えるよう、画面上部に固定する -->
+        <div id="toolbar" class="toolbar">
+          <div class="toolbar-status">
+            <span id="mode-badge" class="mode-badge" hidden></span>
+            <span id="summary" class="muted">画像を選択するとプレビューと分割位置が表示されます。</span>
+          </div>
+          <div id="manual-bar" class="manual-bar" hidden>
+            <span class="manual-note">分割条件と切らない範囲は反映されません。</span>
+            <span class="manual-actions">
+              <button id="undo" class="secondary" type="button" title="Ctrl/⌘ + Z">元に戻す</button>
+              <button id="revert" class="secondary" type="button">自動分割に戻す</button>
+            </span>
+          </div>
         </div>
         <p id="preview-hint" class="hint preview-hint"></p>
         <div id="preview" class="preview" hidden>

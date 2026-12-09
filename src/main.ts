@@ -28,6 +28,8 @@ const zipButton = $<HTMLButtonElement>("zip");
 const htmlOutput = $<HTMLTextAreaElement>("html");
 const zoneCount = $("zone-count");
 const clearZonesButton = $<HTMLButtonElement>("clear-zones");
+const toolbar = $("toolbar");
+const modeBadge = $("mode-badge");
 const manualBar = $("manual-bar");
 const undoButton = $<HTMLButtonElement>("undo");
 const revertButton = $<HTMLButtonElement>("revert");
@@ -212,7 +214,7 @@ function renderManual(): void {
   setMessage(problems.length ? `分割条件を満たしていません（このまま書き出せます）\n${problems.join("\n")}` : "", "warn");
   exportButton.disabled = busy;
   drawOverlay(H);
-  summary.textContent = `${segments.length} 枚に分割（手動編集・${heightRange()}）`;
+  summary.textContent = `${segments.length} 枚に分割（${heightRange()}）`;
 }
 
 function heightRange(): string {
@@ -582,6 +584,11 @@ function updateControls(): void {
   }
   zoneCount.textContent = `切らない範囲: ${zones.length} 件`;
   clearZonesButton.disabled = busy || manualCuts !== null || zones.length === 0;
+  // 自動か手動かはツールバーのバッジで示す（画像の解析が済むまでは出さない）
+  modeBadge.hidden = features === null;
+  modeBadge.textContent = manualCuts ? "手動編集" : "自動分割";
+  modeBadge.classList.toggle("manual", manualCuts !== null);
+  toolbar.classList.toggle("manual", manualCuts !== null);
   manualBar.hidden = manualCuts === null;
   undoButton.disabled = busy;
   revertButton.disabled = busy;
